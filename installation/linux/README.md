@@ -51,12 +51,12 @@ LinuxUniversalOPAInstall.sh [options]
 ## Supported Operating Systems
 
 * Ubuntu 18.04, 20.04, 22.04, 24.04, 26.04
-* Debian 10, 11, 12
-* RHEL 8, 9
-* CentOS 8, 9
-* Rocky Linux 8, 9
-* Oracle Linux 8, 9
-* Alma Linux 8, 9
+* Debian 10, 11, 12, 13
+* RHEL 8, 9, 10
+* CentOS 8, 9, 10
+* Rocky Linux 8, 9, 10
+* Oracle Linux 8, 9, 10
+* Alma Linux 8, 9, 10
 * Amazon Linux 2, 2022, 2023
 * SLES 15
 * OpenSuse 15
