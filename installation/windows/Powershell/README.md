@@ -1,4 +1,4 @@
-# OktaPAM-PowerShell: Tools for installing OPA/ASA ServerTools with PowerShell
+# OktaPAM-PowerShell: Tools for installing the Okta Privileged Access server agent and client with PowerShell
 
 **_These modules are not supported by Okta, are experimental, and are not intended for production use.  No warranty is expressed or implied.  Please review and understand all modules before using.  Use at your own risk._**
 
@@ -6,11 +6,11 @@
 
 ### `Install-OktaPamServerTools`
 
-This function will download and install the OktaPAM Server Tools.  It can optionally set the enrollment token.  If the OktaPAM Server Tools are already installed and enrolled, it does nothing unless you ask for an upgrade with `-Upgrade` (see below).
+This function will download and install the OktaPAM Server Tools.  It can optionally set the enrollment token.  If the OktaPAM Server Tools are already installed and enrolled, it does nothing unless you ask for an upgrade with `-Upgrade`. See [Installing OPA ServerTools](#installing-opa-servertools).
 
 ### `Install-OktaPamClient`
 
-This function will download and install the Okta Privileged Access client (`sft`) for the current user or for all users, and can fleet enroll it. See [Installing the sft client](#installing-the-sft-client).
+This function will download and install the Okta Privileged Access client (`sft`) for the current user or for all users, and can fleet enroll it. See [Installing OPA ClientTools](#installing-opa-clienttools).
 
 ## Prerequisites
 
@@ -27,7 +27,41 @@ cmd /c "curl -O https://raw.githubusercontent.com/Okta-PAM-Resource-Kit/scripts/
 cmd /c "curl -O https://raw.githubusercontent.com/Okta-PAM-Resource-Kit/scripts/main/installation/windows/Powershell/OktaPAM.PS/OktaPAM.psm1"
 ```
 
-2. Verify the module is available
+2. Windows PowerShell 5.1 only: check the execution policy
+
+Windows PowerShell 5.1 on a client version of Windows (Windows 10 or 11) defaults to the `Restricted` policy, which
+blocks loading any module script, so the module fails to load until the policy is changed. Servers default to
+`RemoteSigned`, and so does PowerShell 7, so this step is not needed there. Check what is in effect:
+
+```Powershell
+Get-ExecutionPolicy -List
+```
+
+If the effective policy is `Restricted` or `Undefined` (everything undefined means `Restricted` on a client), set it
+for every user of the machine by running this in an elevated (administrator) Windows PowerShell session:
+
+```Powershell
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope LocalMachine
+```
+
+This is stored in the registry under `HKLM`, so it applies to all users, including ones who sign in later. A user
+whose own `CurrentUser` policy is set is not affected by it: in the `Get-ExecutionPolicy -List` output a policy set
+for `CurrentUser` takes precedence over `LocalMachine`, so reset it for anyone who has changed theirs with
+`Set-ExecutionPolicy -ExecutionPolicy Undefined -Scope CurrentUser`. Without administrator rights you can only set it
+for yourself:
+
+```Powershell
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+```
+
+To manage many machines, the "Turn on Script Execution" Group Policy setting does the same thing centrally.
+
+The files fetched with `curl` above are not marked as downloaded from the internet, so `RemoteSigned` lets them load.
+If they were downloaded some other way (for example in a browser), run `Unblock-File` on both of them. A policy set by
+Group Policy (the `MachinePolicy` and `UserPolicy` rows) overrides these commands and has to be changed there.
+`Register-OktaPamScheduledTask` is not affected, because the task it creates runs with `-ExecutionPolicy Bypass`.
+
+3. Verify the module is available
 
 ```Powershell
 Get-Module -ListAvailable -Name OktaPAM.PS
@@ -41,13 +75,18 @@ directly, which works from any location:
 Import-Module "C:\Program Files\WindowsPowerShell\Modules\OktaPAM.PS\OktaPAM.PS.psd1" -Force
 ```
 
-3. Once verified, import the module
+4. Importing the module is optional
+
+Because the module is in a folder on the module path, PowerShell loads it automatically the first time any of its
+commands is run, in every user's session, so there is no per-user setup. Importing is not system wide (it only lasts
+for the current session) and is only needed to load it explicitly, for example to pick up an updated copy with
+`-Force`:
 
 ```Powershell
 Import-Module -Name OktaPAM.PS -Force
 ```
 
-## Usage
+## Installing OPA ServerTools
 
 **_Functions from this module must be run as administrator._**
 
@@ -147,7 +186,7 @@ The function also writes `sftd.yaml` to the agent's config directory
 hostname as `CanonicalName` and `BrokeredLoginGracePeriodInSeconds: 60`. An existing
 `sftd.yaml` is left alone unless `-OverwriteConfig` is given.
 
-## Installing the sft client
+## Installing OPA ClientTools
 
 `Install-OktaPamClient` downloads and installs the Okta Privileged Access client (`sft`, the
 "ScaleFT Client Tools" MSI) for one user or for everyone on the machine. It uses the same

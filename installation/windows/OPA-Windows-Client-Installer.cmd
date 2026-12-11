@@ -59,9 +59,10 @@ set "AS_KEY=HKLM\SOFTWARE\Microsoft\Active Setup\Installed Components\OktaPAM-Re
 :: Set by :FindSft
 set "SFT_EXE="
 
-:: Only an elevated session can write to the root of C:
+:: Only an elevated session can write to the root of C:. High integrity (S-1-16-12288) is an elevated
+:: administrator and System (S-1-16-16384) is SYSTEM, for example when run by a deployment tool.
 set IS_ADMIN=0
-whoami /groups 2>nul | find "S-1-16-12288" >nul && set IS_ADMIN=1
+whoami /groups 2>nul | findstr /c:"S-1-16-12288" /c:"S-1-16-16384" >nul && set IS_ADMIN=1
 if !IS_ADMIN! equ 1 (
     set "LOG_FILE=C:\sftd_bootstrap.log"
 ) else (
