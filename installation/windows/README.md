@@ -36,6 +36,44 @@ An enrolled server is skipped unless you pass `/upgrade`, `/version`, `/reenroll
 The downloaded MSI must have a valid Authenticode signature, and is checked against the size and SHA3-512 published in `dull.json`.  SHA3-512 needs PowerShell 7 on Windows 11 or Server 2025; elsewhere only the size is checked and a warning is logged.  An invalid signature, or a size or hash mismatch, stops the install.
 
 
+## Client (sft) Installation
+
+### Powershell Module
+
+`Install-OktaPamClient` in the Powershell module installs the client, see the Powershell folder.
+
+### Command Shell Script
+
+`OPA-Windows-Client-Installer.cmd` installs the sft client (ScaleFT Client Tools) for the current user or for all users, and can fleet enroll it and set up ssh.  It installs the latest version unless you pass `/version`.
+
+Script usage:
+
+```bash
+cmd /c "curl -O https://raw.githubusercontent.com/Okta-PAM-Resource-Kit/scripts/refs/heads/main/installation/windows/OPA-Windows-Client-Installer.cmd"
+cmd /c "OPA-Windows-Client-Installer.cmd"
+```
+
+Options:
+
+| Option | Meaning |
+| --- | --- |
+| `/currentuser` | Install for the current user only. This is the default. |
+| `/allusers` | Install for every user of the machine. Needs an elevated command prompt. |
+| `/token:<token>` | Fleet enroll the client with this token (`sft fleet enroll --token-file`). Only available with `/allusers`. |
+| `/ssh` | Add the sft `Match` stanza to the current user's `.ssh\config`, the same as `set-ssh-config.cmd`. |
+| `/version:<x.y.z>` | Install a specific version instead of the latest. Implies `/upgrade` on an installed client. |
+| `/upgrade` | Upgrade an installed client to the latest version (or `/version`). Does nothing if the installed version is already at or above the target. |
+| `/reenroll` | Fleet enroll again even if the script already did. Needs `/token`. |
+| `/reinstall` | Uninstall the client first, then install it again. Needed to switch between `/currentuser` and `/allusers`, or to go back to an older version. |
+
+A machine must use one install scope or the other, never both, so the script stops if the client is already installed the other way.  An installed client is skipped unless you pass `/upgrade`, `/version` or `/reinstall`, so the script is safe to run repeatedly.  A completed fleet enrollment is recorded in `%ProgramData%\ScaleFT\fleet-enrollment.complete` and is not repeated unless you pass `/reenroll`.
+
+The token is a Client Enrollment Policy of type Token, see the [Okta documentation](https://help.okta.com/oie/en-us/content/topics/privileged-access/clients/pam-silent-client-enroll.htm).  It is written to a temporary file that only SYSTEM and Administrators can read, and the file is deleted straight afterwards.
+
+**URL handler.**  `sft register-url-handler` registers the handler for one user only.  After an `/allusers` install the script runs it for the account running the script, and adds an Active Setup entry (`HKLM\SOFTWARE\Microsoft\Active Setup\Installed Components\OktaPAM-RegisterUrlHandler`) so Windows runs the same command once for every other user at their first logon.  Users who are signed in during the install get it at their next logon.  Each install raises the entry's version so everyone registers again, and `/reinstall` removes the entry along with the old client.
+
+The downloaded MSI must have a valid Authenticode signature, and is checked against the size and SHA3-512 published in `dull.json`, as for the server script.
+
 ## Client ssh config update
 
 This script updates the user's local .ssh/config file with a match clause that uses openssh proxycommand to invoke sft automatically.  This allows a user to connect to a server without calling sft directly:  
@@ -52,3 +90,5 @@ Script usage:
 cmd /c "curl -O https://raw.githubusercontent.com/Okta-PAM-Resource-Kit/scripts/refs/heads/main/installation/windows/set-ssh-config.cmd"
 cmd /c "set-ssh-config.cmd"
 ```
+
+The script can be run again safely.  An existing sft `Match` stanza is replaced instead of added a second time, so the path stays correct after sft is moved or reinstalled, and the previous file is kept as `config.oktapam.bak`.  `OPA-Windows-Client-Installer.cmd /ssh` and `Install-OktaPamClient -ConfigureSsh` do the same thing.

@@ -8,6 +8,10 @@
 
 This function will download and install the OktaPAM Server Tools.  It can optionally set the enrollment token.  If the OktaPAM Server Tools are already installed and enrolled, it does nothing unless you ask for an upgrade with `-Upgrade` (see below).
 
+### `Install-OktaPamClient`
+
+This function will download and install the Okta Privileged Access client (`sft`) for the current user or for all users, and can fleet enroll it. See [Installing the sft client](#installing-the-sft-client).
+
 ## Prerequisites
 
 These modules are tested under PowerShell version 7
@@ -143,7 +147,95 @@ The function also writes `sftd.yaml` to the agent's config directory
 hostname as `CanonicalName` and `BrokeredLoginGracePeriodInSeconds: 60`. An existing
 `sftd.yaml` is left alone unless `-OverwriteConfig` is given.
 
+## Installing the sft client
+
+`Install-OktaPamClient` downloads and installs the Okta Privileged Access client (`sft`, the
+"ScaleFT Client Tools" MSI) for one user or for everyone on the machine. It uses the same
+download checks as the server install: Authenticode signature, size and SHA3-512 from `dull.json`.
+
+```Powershell
+Install-OktaPamClient [-AllUsers | -CurrentUser] [-FleetEnrollmentToken <token>] [-ToolsVersion <x.y.z>]
+                      [-Upgrade] [-VersionsBehind <n>] [-ConfigureSsh] [-Reenroll] [-Reinstall]
+#    -CurrentUser             Installs for the current user only (the default)
+#    -AllUsers                Installs for every user of the machine (ALLUSERS=1); needs an elevated session
+#    -FleetEnrollmentToken    Fleet enrolls the client after installing. -AllUsers only
+#    -ToolsVersion            Installs a specific version (implies -Upgrade)
+#    -Upgrade                 Upgrades an installed client to the latest version
+#    -VersionsBehind          Installs the release N versions behind the latest (implies -Upgrade)
+#    -ConfigureSsh            Adds the sft Match stanza to ~/.ssh/config (what set-ssh-config.cmd does)
+#    -Reenroll                Runs fleet enrollment again even if it was already done
+#    -Reinstall               Uninstalls first; needed to switch scope or go back to an older version
+
+Uninstall-OktaPamClient
+Set-OktaPamSshConfig        # the -ConfigureSsh step on its own, for each user
+```
+
+Without `-AllUsers` the client is installed for the current user, so `-CurrentUser` is optional. Use
+`-Help` to print the usage. A machine should use one scope or the other, never both, so the install
+stops if the client is already installed the other way. Add `-Reinstall` to replace it.
+
+```Powershell
+# For the signed-in user (run in a normal, non-elevated session)
+Install-OktaPamClient
+
+# For every user of the machine
+Install-OktaPamClient -AllUsers
+
+# For every user, then fleet enroll
+Install-OktaPamClient -AllUsers -FleetEnrollmentToken <token>
+
+# For the signed-in user, and set up ssh
+Install-OktaPamClient -ConfigureSsh
+```
+
+**ssh config.** `-ConfigureSsh` does what [`set-ssh-config.cmd`](../set-ssh-config.cmd) does: it adds a
+`Match` stanza to `~/.ssh/config` so a plain `ssh <server>` (and `scp`, and anything else that uses ssh)
+resolves and authenticates through `sft`. It finds `sft.exe` in `C:\Program Files (x86)\ScaleFT\bin` or
+`%LOCALAPPDATA%\Apps\ScaleFT\bin`. Unlike the cmd script it can be run again: an existing stanza is
+replaced instead of duplicated (the previous file is kept as `config.oktapam.bak`), so the path stays
+correct after a move or upgrade. The file belongs to the account running the command, so after an
+`-AllUsers` install each user runs `Set-OktaPamSshConfig` for themselves. It is skipped when run as
+SYSTEM, for example from a deployment tool.
+
+**Fleet enrollment** runs `sft fleet enroll --token-file <file>` after the install. Create the
+token as a Client Enrollment Policy of type **Token** (Directory > Clients > Enrollment Policies);
+see the [Okta documentation](https://help.okta.com/oie/en-us/content/topics/privileged-access/clients/pam-silent-client-enroll.htm).
+The token is written to a temporary file readable only by SYSTEM and Administrators and deleted
+straight afterwards, and it is masked in the log. Fleet enrollment is only available with `-AllUsers`.
+A completed enrollment is recorded in `%ProgramData%\ScaleFT\fleet-enrollment.complete` so running the
+command again (for example at every boot) does not enroll twice; use `-Reenroll` to force it.
+
+An installed client is skipped unless you pass `-Upgrade`, `-ToolsVersion` or `-VersionsBehind`.
+An upgrade never installs an older version; use `-Reinstall -ToolsVersion <x.y.z>` for that.
+
+**URL handler.** `sft register-url-handler` registers the handler in each user's own registry hive, so one run
+cannot cover everyone. After an `-AllUsers` install the module runs it for the account running the install and
+writes `HKLM\SOFTWARE\Microsoft\Active Setup\Installed Components\OktaPAM-RegisterUrlHandler`. Windows runs that
+command once for each user at their next logon, so a user who signs in for the first time later gets the handler
+too, without any action from them. Each install or upgrade raises the entry's version so every user registers
+again, and `Uninstall-OktaPamClient` removes the entry. Because Active Setup runs at logon, users who are signed in
+during the install pick it up at their next logon, and a brief console window may flash while it runs.
+
+Notes:
+
+* With `-CurrentUser` from an elevated session the client is installed for the elevated account,
+  which may not be the signed-in user, and a warning is logged.
+* Only the current user's own per-user install is visible to the scope check; a per-user install made
+  by another user is not detected.
+* After an `-AllUsers` install the module runs `sft register-url-handler` for the account running it, and adds an
+  Active Setup entry so Windows runs it once for every other user at their first logon (see below).
+* `Register-OktaPamScheduledTask` only schedules the server tools install, not the client.
+
 ## What's New
+
+### 0.3.0
+
+* New `Install-OktaPamClient` installs the sft client (ScaleFT Client Tools) for the current user (the default, or `-CurrentUser`) or for all users (`-AllUsers`), with the same signature, size and SHA3-512 checks, `-Upgrade`, `-ToolsVersion`, `-VersionsBehind` and `-Reinstall` options as the server install
+* `-FleetEnrollmentToken` fleet enrolls the client after an all-users install (`sft fleet enroll --token-file`); the token file is access-restricted, deleted afterwards and masked in the log
+* `-ConfigureSsh` (and the standalone `Set-OktaPamSshConfig`) adds the sft `Match` stanza to `~/.ssh/config`, like `set-ssh-config.cmd` but safe to run again
+* After an `-AllUsers` install the module runs `sft register-url-handler` and adds an Active Setup entry that runs it once for every other user at their first logon
+* New `Uninstall-OktaPamClient`
+* The server install no longer treats the client (or gateway) MSI as the server agent when it checks for an existing installation or uninstalls
 
 ### 0.2.3
 

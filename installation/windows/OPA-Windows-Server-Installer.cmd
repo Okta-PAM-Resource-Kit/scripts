@@ -246,11 +246,11 @@ if !FORCE_REINSTALL! equ 1 (
     call :IsAgentInstalled
     if !errorlevel! equ 0 (
         call :Log "INFO: Uninstalling existing OPA agent..."
-        powershell -NoProfile -Command "$e = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*ScaleFT*' } | Select-Object -First 1; if ($e -and $e.PSChildName -match '^\{.*\}$') { $p = Start-Process msiexec -ArgumentList '/x',$e.PSChildName,'/qn' -Wait -PassThru; if ($p.ExitCode -eq 0 -or $p.ExitCode -eq 3010) { exit 0 } else { exit $p.ExitCode } } else { exit 1 }" >nul 2>&1
+        powershell -NoProfile -Command "$e = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*ScaleFT*' -and $_.DisplayName -notlike '*Client*' -and $_.DisplayName -notlike '*Gateway*' } | Select-Object -First 1; if ($e -and $e.PSChildName -match '^\{.*\}$') { $p = Start-Process msiexec -ArgumentList '/x',$e.PSChildName,'/qn' -Wait -PassThru; if ($p.ExitCode -eq 0 -or $p.ExitCode -eq 3010) { exit 0 } else { exit $p.ExitCode } } else { exit 1 }" >nul 2>&1
         set UNINSTALL_RC=!errorlevel!
         if !UNINSTALL_RC! neq 0 (
             call :Log "WARNING: msiexec uninstall returned !UNINSTALL_RC! - trying Win32_Product"
-            powershell -Command "Get-CimInstance -ClassName Win32_Product | Where-Object { $_.Name -like '*ScaleFT*' } | ForEach-Object { $_.Uninstall() }" >nul 2>&1
+            powershell -Command "Get-CimInstance -ClassName Win32_Product | Where-Object { $_.Name -like '*ScaleFT*' -and $_.Name -notlike '*Client*' -and $_.Name -notlike '*Gateway*' } | ForEach-Object { $_.Uninstall() }" >nul 2>&1
             timeout /t 10 /nobreak >nul
         )
         call :IsAgentInstalled
@@ -718,7 +718,7 @@ goto :eof
 :IsAgentInstalled
 call :FindSftd
 if defined SFTD_EXE exit /b 0
-powershell -NoProfile -Command "if (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*ScaleFT*' }) { exit 0 } else { exit 1 }" >nul 2>&1
+powershell -NoProfile -Command "if (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*ScaleFT*' -and $_.DisplayName -notlike '*Client*' -and $_.DisplayName -notlike '*Gateway*' }) { exit 0 } else { exit 1 }" >nul 2>&1
 exit /b !errorlevel!
 
 :: ============================================================================
@@ -764,7 +764,7 @@ goto :eof
 :: ============================================================================
 :CompareVersion
 set COMPARE_RESULT=UPGRADE
-for /f "usebackq delims=" %%L in (`powershell -NoProfile -Command "$e = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*ScaleFT*' } | Select-Object -First 1; $i = $null; $t = $null; if ($e -and [version]::TryParse($e.DisplayVersion, [ref]$i) -and [version]::TryParse($env:TARGET_VERSION, [ref]$t)) { if ($i.Build -ge 0 -and $i.Revision -le 0) { $i = [version]::new($i.Major, $i.Minor, $i.Build) }; 'INFO: Installed version ' + $i + ', target version ' + $t; if ($i -ge $t) { 'RESULT:CURRENT' } else { 'RESULT:UPGRADE' } } else { 'WARNING: Could not compare installed and target versions - proceeding with the upgrade'; 'RESULT:UPGRADE' }"`) do (
+for /f "usebackq delims=" %%L in (`powershell -NoProfile -Command "$e = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*ScaleFT*' -and $_.DisplayName -notlike '*Client*' -and $_.DisplayName -notlike '*Gateway*' } | Select-Object -First 1; $i = $null; $t = $null; if ($e -and [version]::TryParse($e.DisplayVersion, [ref]$i) -and [version]::TryParse($env:TARGET_VERSION, [ref]$t)) { if ($i.Build -ge 0 -and $i.Revision -le 0) { $i = [version]::new($i.Major, $i.Minor, $i.Build) }; 'INFO: Installed version ' + $i + ', target version ' + $t; if ($i -ge $t) { 'RESULT:CURRENT' } else { 'RESULT:UPGRADE' } } else { 'WARNING: Could not compare installed and target versions - proceeding with the upgrade'; 'RESULT:UPGRADE' }"`) do (
     if "%%L"=="RESULT:CURRENT" (
         set COMPARE_RESULT=CURRENT
     ) else if not "%%L"=="RESULT:UPGRADE" (
