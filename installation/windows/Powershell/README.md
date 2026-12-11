@@ -260,6 +260,12 @@ too, without any action from them. Each install or upgrade raises the entry's ve
 again, and `Uninstall-OktaPamClient` removes the entry. Because Active Setup runs at logon, users who are signed in
 during the install pick it up at their next logon, and a brief console window may flash while it runs.
 
+**RDP screen size.** An `-AllUsers` install also runs `sft config rdp.screensize 1024x768` for each user, but only
+once ever: for the account running the install, and through a second Active Setup entry
+(`OktaPAM-ConfigRdpScreenSize`) for every other user at their first logon. Unlike the URL handler entry, this
+entry's version is never raised, so a reinstall or upgrade does not run it again and a screen size a user chooses
+later is kept. It is not applied for `-CurrentUser` installs.
+
 Notes:
 
 * With `-CurrentUser` from an elevated session the client is installed for the elevated account,
@@ -278,6 +284,7 @@ Notes:
 * `-FleetEnrollmentToken` fleet enrolls the client after an all-users install (`sft fleet enroll --token-file`); the token file is access-restricted, deleted afterwards and masked in the log
 * `-ConfigureSsh` (and the standalone `Set-OktaPamSshConfig`) adds the sft `Match` stanza to `~/.ssh/config`, like `set-ssh-config.cmd` but safe to run again
 * After an `-AllUsers` install the module runs `sft register-url-handler` and adds an Active Setup entry that runs it once for every other user at their first logon
+* An `-AllUsers` install also runs `sft config rdp.screensize 1024x768` once ever for each user (for the installing account, and at first logon for everyone else through a second Active Setup entry whose version never changes)
 * New `Get-OktaPamClientVersion` lists the available client versions (with their `-VersionsBehind` index) and marks the installed one and its scope; `-InstalledOnly` returns just the installed version
 * `/list` on `OPA-Windows-Client-Installer.cmd` and `OPA-Windows-Server-Installer.cmd` prints the available versions and the installed one without installing anything
 * New `Uninstall-OktaPamClient`

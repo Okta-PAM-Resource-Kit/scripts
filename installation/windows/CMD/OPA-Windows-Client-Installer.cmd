@@ -15,7 +15,8 @@ setlocal enabledelayedexpansion
 ::                       Needs an elevated command prompt. After the install it runs
 ::                       "sft register-url-handler" for the account running the script and
 ::                       adds an Active Setup entry that runs it once for every other user
-::                       at their first logon
+::                       at their first logon. It also runs "sft config rdp.screensize
+::                       1024x768" for each user, but only once ever
 ::   /token:VALUE      - Fleet enrollment token. Runs "sft fleet enroll --token-file" after
 ::                       the install. Only available with /allusers
 ::   /ssh              - Add the sft Match stanza to the current user's .ssh\config, the
@@ -59,6 +60,10 @@ set "MSI_LOG=%TEMP%\sft_client_install.log"
 set "FLEET_DIR=%ProgramData%\ScaleFT"
 set "FLEET_FLAG=%ProgramData%\ScaleFT\fleet-enrollment.complete"
 set "AS_KEY=HKLM\SOFTWARE\Microsoft\Active Setup\Installed Components\OktaPAM-RegisterUrlHandler"
+:: "sft config rdp.screensize" is applied once ever for each user (see :SetupRdpScreenSize)
+set "RDP_SIZE=1024x768"
+set "RDP_KEY=HKLM\SOFTWARE\Microsoft\Active Setup\Installed Components\OktaPAM-ConfigRdpScreenSize"
+set "RDP_USER_KEY=HKCU\Software\Microsoft\Active Setup\Installed Components\OktaPAM-ConfigRdpScreenSize"
 :: Set by :FindSft
 set "SFT_EXE="
 
@@ -375,6 +380,7 @@ call :FindSft
 if !ALL_USERS! equ 1 (
     if defined SFT_EXE (
         call :SetupUrlHandler
+        call :SetupRdpScreenSize
     ) else (
         call :Log "WARNING: Could not find sft.exe - the URL handler was not registered"
     )
@@ -428,7 +434,8 @@ echo Options:
 echo   /currentuser      - Install for the current user only (the default)
 echo   /allusers         - Install for every user of this machine (elevated prompt needed).
 echo                       Registers the sft URL handler for the current account and adds
-echo                       a first-logon step that registers it for every other user
+echo                       a first-logon step that registers it for every other user.
+echo                       It also sets "sft config rdp.screensize 1024x768" once ever per user
 echo   /token:VALUE      - Fleet enrollment token (/allusers only)
 echo   /ssh              - Add the sft Match stanza to .ssh\config (like set-ssh-config.cmd)
 echo   /version:VALUE    - Specific client version like "1.118.1" (optional, uses latest)
@@ -507,6 +514,7 @@ if !UNINSTALL_RC! neq 0 if !UNINSTALL_RC! neq 3010 (
 call :Log "INFO: Client uninstalled"
 if /i "!CLIENT_SCOPE!"=="AllUsers" (
     reg delete "!AS_KEY!" /f /reg:64 >nul 2>&1 && call :Log "INFO: Removed the first-logon URL handler step"
+    reg delete "!RDP_KEY!" /f /reg:64 >nul 2>&1 && call :Log "INFO: Removed the first-logon RDP screen size step"
 )
 set CLIENT_INSTALLED=0
 exit /b 0
@@ -566,6 +574,44 @@ if !errorlevel! equ 0 (
 ) else (
     call :Log "WARNING: 'sft register-url-handler' failed for this account. It will be run again at each user's next logon."
 )
+goto :eof
+
+:: ============================================================================
+:: Applies "sft config rdp.screensize" once ever for each user. Unlike the URL handler entry, this
+:: Active Setup entry keeps a fixed Version that is never raised, so a user who has been through it
+:: (here or at logon) is not run again after a reinstall or upgrade, and keeps any size they change
+:: later. The command in the entry is kept current (for example if sft moved).
+:: ============================================================================
+:SetupRdpScreenSize
+reg query "!RDP_KEY!" /reg:64 >nul 2>&1
+if !errorlevel! neq 0 (
+    reg add "!RDP_KEY!" /ve /d "Okta Privileged Access: set the sft RDP screen size" /f /reg:64 >nul
+    reg add "!RDP_KEY!" /v StubPath /t REG_SZ /d "\"!SFT_EXE!\" config rdp.screensize !RDP_SIZE!" /f /reg:64 >nul
+    :: The Version goes in last so the entry is complete before any logon can use it
+    reg add "!RDP_KEY!" /v Version /t REG_SZ /d "1,0,0,0" /f /reg:64 >nul
+    call :Log "INFO: Added the first-logon step that runs 'sft config rdp.screensize !RDP_SIZE!' once for each user"
+) else (
+    reg add "!RDP_KEY!" /v StubPath /t REG_SZ /d "\"!SFT_EXE!\" config rdp.screensize !RDP_SIZE!" /f /reg:64 >nul
+)
+
+whoami | find /i "nt authority\system" >nul
+if !errorlevel! equ 0 (
+    call :Log "WARNING: Running as SYSTEM - not setting the RDP screen size for this account. Each user gets it at their first logon."
+    goto :eof
+)
+:: This account may already have been through it, here or at logon
+reg query "!RDP_USER_KEY!" /v Version /reg:64 >nul 2>&1
+if !errorlevel! equ 0 (
+    call :Log "INFO: rdp.screensize was already set for this account - leaving it alone"
+    goto :eof
+)
+"!SFT_EXE!" config rdp.screensize !RDP_SIZE!
+if !errorlevel! neq 0 (
+    call :Log "WARNING: 'sft config rdp.screensize !RDP_SIZE!' failed for this account. It will be run at the account's next logon."
+    goto :eof
+)
+reg add "!RDP_USER_KEY!" /v Version /t REG_SZ /d "1,0,0,0" /f /reg:64 >nul
+call :Log "INFO: Set the sft RDP screen size to !RDP_SIZE! for %USERNAME%"
 goto :eof
 
 :: ============================================================================

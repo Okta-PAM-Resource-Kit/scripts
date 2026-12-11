@@ -61,6 +61,8 @@ The token is a Client Enrollment Policy of type Token, see the [Okta documentati
 
 **URL handler.**  `sft register-url-handler` registers the handler for one user only.  After an `/allusers` install the script runs it for the account running the script, and adds an Active Setup entry (`HKLM\SOFTWARE\Microsoft\Active Setup\Installed Components\OktaPAM-RegisterUrlHandler`) so Windows runs the same command once for every other user at their first logon.  Users who are signed in during the install get it at their next logon.  Each install raises the entry's version so everyone registers again, and `/reinstall` removes the entry along with the old client.
 
+**RDP screen size.**  `/allusers` also runs `sft config rdp.screensize 1024x768` for each user, but only once ever.  The script runs it for the account running the script and adds a second Active Setup entry (`OktaPAM-ConfigRdpScreenSize`) that runs it for every other user at their first logon.  Unlike the URL handler entry, this entry's version is never raised, so a reinstall or upgrade does not run it again, and a screen size a user chooses afterwards is kept.  It is not applied for `/currentuser` installs.
+
 The downloaded MSI must have a valid Authenticode signature, and is checked against the size and SHA3-512 published in `dull.json`, as for the server script.
 
 ## Client ssh config update

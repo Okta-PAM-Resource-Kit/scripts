@@ -1036,6 +1036,65 @@ function Invoke-OktaPamRegisterUrlHandler(){
     return ($exitCode -eq 0)
 }
 
+# "sft config rdp.screensize" is applied once ever for each user. Unlike the URL handler entry above,
+# this Active Setup entry keeps a fixed Version that is never raised, so a user who has been through it
+# (here or at logon) is not run again after a reinstall or upgrade, and keeps any size they change later.
+$script:RdpScreenSize = "1024x768"
+$script:RdpActiveSetupKey = "HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components\OktaPAM-ConfigRdpScreenSize"
+$script:RdpActiveSetupUserKey = "HKCU:\Software\Microsoft\Active Setup\Installed Components\OktaPAM-ConfigRdpScreenSize"
+$script:RdpActiveSetupVersion = "1,0,0,0"
+
+# Creates the Active Setup entry on first use. After that only the command is kept current (for
+# example if sft moved); the Version is left alone so nobody runs it twice.
+function Set-OktaPamRdpScreenSizeActiveSetup(){
+    param([Parameter(Mandatory=$true)][string]$SftExe)
+    $key = $script:RdpActiveSetupKey
+    $command = "`"$SftExe`" config rdp.screensize $($script:RdpScreenSize)"
+    $isNew = -not (Test-Path $key)
+    if ($isNew) {
+        New-Item -Path $key -Force | Out-Null
+        Set-ItemProperty -Path $key -Name "(Default)" -Value "Okta Privileged Access: set the sft RDP screen size"
+    }
+    if ($isNew -or (Get-ItemProperty -Path $key).StubPath -ne $command) {
+        Set-ItemProperty -Path $key -Name "StubPath" -Value $command
+    }
+    if ($isNew) {
+        # The Version goes in last so the entry is complete before any logon can use it
+        Set-ItemProperty -Path $key -Name "Version" -Value $script:RdpActiveSetupVersion
+        Write-OktaPamLog "Registered the logon step that runs 'sft config rdp.screensize $($script:RdpScreenSize)' once for each user"
+    }
+}
+
+function Remove-OktaPamRdpScreenSizeActiveSetup(){
+    if (Test-Path $script:RdpActiveSetupKey) {
+        Remove-Item -Path $script:RdpActiveSetupKey -Recurse -Force
+        Write-OktaPamLog "Removed the logon step that sets the sft RDP screen size"
+    }
+}
+
+# Runs "sft config rdp.screensize" for the account running this, unless this account has already been
+# through it. Marking the account the same way Active Setup does keeps its logon step from running again.
+function Invoke-OktaPamRdpScreenSize(){
+    param([Parameter(Mandatory=$true)][string]$SftExe)
+    $done = (Get-ItemProperty -Path $script:RdpActiveSetupUserKey -ErrorAction SilentlyContinue).Version
+    if ($done) {
+        Write-OktaPamLog "rdp.screensize was already set for this account - leaving it alone"
+        return
+    }
+    $output = & $SftExe config rdp.screensize $script:RdpScreenSize 2>&1
+    $exitCode = $LASTEXITCODE
+    foreach ($line in @($output)) {
+        if ("$line".Trim()) { Write-OktaPamLog "sft: $line" }
+    }
+    if ($exitCode -ne 0) {
+        Write-OktaPamLog "'sft config rdp.screensize $($script:RdpScreenSize)' failed for this account. It will be run at the account's next logon." "WARNING"
+        return
+    }
+    New-Item -Path $script:RdpActiveSetupUserKey -Force | Out-Null
+    Set-ItemProperty -Path $script:RdpActiveSetupUserKey -Name "Version" -Value $script:RdpActiveSetupVersion
+    Write-OktaPamLog "Set the sft RDP screen size to $($script:RdpScreenSize) for $([Security.Principal.WindowsIdentity]::GetCurrent().Name)"
+}
+
 function Remove-OktaPamClientProduct(){
     param([Parameter(Mandatory=$true)]$Product)
     if (-not $Product.ProductCode) {
@@ -1051,6 +1110,7 @@ function Remove-OktaPamClientProduct(){
     Write-OktaPamLog "Client uninstalled"
     if ($Product.Scope -eq "AllUsers") {
         Remove-OktaPamUrlHandlerActiveSetup
+        Remove-OktaPamRdpScreenSizeActiveSetup
     }
 }
 
@@ -1247,6 +1307,11 @@ Full help: Get-Help Install-OktaPamClient -Full
   for every other user at their first logon. Users who are already signed in get it at their next
   logon. Each install or upgrade raises the entry's version so everyone registers again, and
   uninstalling the client removes the entry.
+
+  It likewise runs "sft config rdp.screensize 1024x768" for the account running the module and, through
+  a second Active Setup entry (OktaPAM-ConfigRdpScreenSize), once for every other user at their first
+  logon. That entry's version is never raised, so each user gets it only once ever: a reinstall or
+  upgrade does not run it again, and a size the user chooses later is kept.
 
   -AllUsers needs an elevated session. -CurrentUser does not; if it is run elevated it installs for
   the elevated account, which may not be the signed-in user. Progress is logged to the console and to C:\sftd_bootstrap.log
@@ -1475,6 +1540,24 @@ function Install-OktaPamClient(){
                 }
             } catch {
                 Write-OktaPamLog "Could not set up URL handler registration: $($_.Exception.Message)" "WARNING"
+            }
+
+            # The RDP screen size is also per user, but is applied only once ever for each of them
+            try {
+                if (-not $sftExe) {
+                    $sftExe = Get-OktaPamClientExe -Product $existing -Scope $scope
+                }
+                if (-not $sftExe) {
+                    throw "Could not find sft.exe"
+                }
+                Set-OktaPamRdpScreenSizeActiveSetup -SftExe $sftExe
+                if ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value -eq "S-1-5-18") {
+                    Write-OktaPamLog "Running as SYSTEM - not setting the RDP screen size for this account. Each user gets it at their first logon." "WARNING"
+                } else {
+                    Invoke-OktaPamRdpScreenSize -SftExe $sftExe
+                }
+            } catch {
+                Write-OktaPamLog "Could not set up the RDP screen size: $($_.Exception.Message)" "WARNING"
             }
         }
 
