@@ -232,7 +232,7 @@ Install-OktaPamClient -AllUsers -FleetEnrollmentToken <token>
 Install-OktaPamClient -ConfigureSsh
 ```
 
-**ssh config.** `-ConfigureSsh` does what [`set-ssh-config.cmd`](../set-ssh-config.cmd) does: it adds a
+**ssh config.** `-ConfigureSsh` does what [`set-ssh-config.cmd`](../CMD/set-ssh-config.cmd) does: it adds a
 `Match` stanza to `~/.ssh/config` so a plain `ssh <server>` (and `scp`, and anything else that uses ssh)
 resolves and authenticates through `sft`. It finds `sft.exe` in `C:\Program Files (x86)\ScaleFT\bin` or
 `%LOCALAPPDATA%\Apps\ScaleFT\bin`. Unlike the cmd script it can be run again: an existing stanza is
