@@ -21,6 +21,8 @@ setlocal enabledelayedexpansion
 ::                       /version) and keep its enrollment. Does nothing if the installed
 ::                       version is already at or above the target. /version implies /upgrade
 ::                       To go back to an older version use /reinstall /version:VALUE
+::   /list             - List the available agent versions and the installed one, then exit
+::                       without installing anything
 ::
 :: The downloaded MSI must have a valid Authenticode signature, and is checked against
 :: the size and SHA3-512 published in dull.json. SHA3-512 needs PowerShell 7 on
@@ -36,6 +38,7 @@ setlocal enabledelayedexpansion
 ::   OPA-Windows-Server-Installer.cmd /reenroll
 ::   OPA-Windows-Server-Installer.cmd /reinstall
 ::   OPA-Windows-Server-Installer.cmd /upgrade
+::   OPA-Windows-Server-Installer.cmd /list
 ::   OPA-Windows-Server-Installer.cmd /reenroll /reinstall
 ::   OPA-Windows-Server-Installer.cmd /token:eyJzIjoi... /version:1.75.2 /reenroll /reinstall
 :: ============================================================================
@@ -86,6 +89,9 @@ if /i "!arg!"=="/help" goto :show_help
 if /i "!arg!"=="/?" goto :show_help
 if /i "!arg!"=="-help" goto :show_help
 if /i "!arg!"=="-h" goto :show_help
+
+:: List the available versions and exit
+if /i "!arg!"=="/list" goto :list_versions
 
 :: Check for /reenroll flag (case insensitive)
 if /i "!arg!"=="/reenroll" (
@@ -650,6 +656,7 @@ echo                       Use with /reenroll to also clear enrollment data
 echo   /upgrade          - Upgrade an enrolled agent to the latest version (or /version)
 echo                       and keep its enrollment. /version implies /upgrade
 echo                       To go back to an older version use /reinstall /version:VALUE
+echo   /list             - List the available versions and the installed one, then exit
 echo   /help, /?         - Display this help message
 echo.
 echo Note: You can use either /switch:value or /switch=value syntax for value parameters
@@ -662,10 +669,23 @@ echo   %~nx0 /token:eyJzIjoi... /version:1.75.2
 echo   %~nx0 /reenroll
 echo   %~nx0 /reinstall
 echo   %~nx0 /upgrade
+echo   %~nx0 /list
 echo   %~nx0 /reenroll /reinstall
 echo   %~nx0 /token:eyJzIjoi... /version:1.75.2 /reenroll /reinstall
 echo.
 echo ============================================================================
+exit /b 0
+
+:: ============================================================================
+:: Prints the available server agent versions (the releases listed in dull.json, newest first)
+:: and marks the installed one. Does not install anything.
+:: ============================================================================
+:list_versions
+echo.
+echo Available server agent versions, newest first. Only the releases listed in dull.json are shown;
+echo use /version for an older one.
+powershell -NoProfile -Command "$e = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*ScaleFT*' -and $_.DisplayName -notlike '*Client*' -and $_.DisplayName -notlike '*Gateway*' } | Select-Object -First 1; $v = if ($e) { $e.DisplayVersion } else { $null }; try { $j = Invoke-RestMethod -Uri $env:JSON_URL -ErrorAction Stop } catch { Write-Host ('ERROR: Could not download ' + $env:JSON_URL + ': ' + $_.Exception.Message); exit 1 }; $inst = $null; if ($v -and [version]::TryParse($v, [ref]$inst)) { if ($inst.Build -ge 0 -and $inst.Revision -le 0) { $inst = [version]::new($inst.Major, $inst.Minor, $inst.Build) } } else { $inst = $null }; $found = $false; foreach ($r in @($j.releases)) { $mark = ''; if ($inst -and $r.version -eq $inst.ToString()) { $mark = '  (installed)'; $found = $true }; Write-Host ('  ' + $r.version + $mark) }; if ($inst -and -not $found) { Write-Host ('  Installed: ' + $inst + ' (not in the list above)') }; if (-not $inst) { Write-Host '  Not installed' }"
+echo.
 exit /b 0
 
 :: ============================================================================

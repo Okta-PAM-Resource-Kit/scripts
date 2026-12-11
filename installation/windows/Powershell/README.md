@@ -93,7 +93,7 @@ Import-Module -Name OktaPAM.PS -Force
 ``` Powershell
 Install-OktaPamServerTools [-ToolsVersion <version>] [-EnrollmentToken <enrollment_token>] [-OverwriteConfig]
                            [-Reenroll] [-Reinstall] [-Upgrade] [-EnrollmentTimeoutSeconds <n>]
-#    -ToolsVersion        Installs the specified version of the software (mininum 1.66.4)
+#    -ToolsVersion        Installs the specified version of the software
 #                         Version must be in the form of n.nn.n
 #                         If ommitted, the lastest available version will be used
 #    -EnrollmentToken     Creates an enrollment token file using the provided token value
@@ -207,6 +207,11 @@ Install-OktaPamClient [-AllUsers | -CurrentUser] [-FleetEnrollmentToken <token>]
 
 Uninstall-OktaPamClient
 Set-OktaPamSshConfig        # the -ConfigureSsh step on its own, for each user
+
+Get-OktaPamClientVersion [-InstalledOnly]
+#    Lists the available versions (newest first) and marks the installed one and its scope.
+#    Index is the value to use with -VersionsBehind. -InstalledOnly skips the download server
+#    and returns just the installed version. Does not need administrator rights.
 ```
 
 Without `-AllUsers` the client is installed for the current user, so `-CurrentUser` is optional. Use
@@ -273,6 +278,8 @@ Notes:
 * `-FleetEnrollmentToken` fleet enrolls the client after an all-users install (`sft fleet enroll --token-file`); the token file is access-restricted, deleted afterwards and masked in the log
 * `-ConfigureSsh` (and the standalone `Set-OktaPamSshConfig`) adds the sft `Match` stanza to `~/.ssh/config`, like `set-ssh-config.cmd` but safe to run again
 * After an `-AllUsers` install the module runs `sft register-url-handler` and adds an Active Setup entry that runs it once for every other user at their first logon
+* New `Get-OktaPamClientVersion` lists the available client versions (with their `-VersionsBehind` index) and marks the installed one and its scope; `-InstalledOnly` returns just the installed version
+* `/list` on `OPA-Windows-Client-Installer.cmd` and `OPA-Windows-Server-Installer.cmd` prints the available versions and the installed one without installing anything
 * New `Uninstall-OktaPamClient`
 * The server install no longer treats the client (or gateway) MSI as the server agent when it checks for an existing installation or uninstalls
 
@@ -282,7 +289,7 @@ Notes:
 * Fixed `Uninstall-OktaPamServerTools` and the install checks not finding the agent: the agent is now located through its service and the Uninstall registry key instead of a fixed `sftd.exe` path, and is uninstalled by product code
 * `-Reenroll` / `Clear-OktaPamEnrollment` now only delete `device.token` and the enrollment flag instead of the whole state folder, which fixes the "in use" failure
 * Running `Install-OktaPamServerTools` with no parameters or `-Help` prints a short usage instead of the full help
-* `-ToolsVersion` must look like `1.100.2` and be at least 1.66.4; fixed the out-of-date example
+* `-ToolsVersion` must look like `1.100.2` and not be older than the minimum supported version; fixed the out-of-date example
 * README: corrected the module install path and added a check for when `Get-Module -ListAvailable` shows nothing
 
 ### 0.2.2

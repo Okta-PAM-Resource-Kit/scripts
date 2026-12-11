@@ -1217,7 +1217,7 @@ Examples:
   Install-OktaPamClient -AllUsers -FleetEnrollmentToken <token>
   Install-OktaPamClient -AllUsers -Upgrade
 
-Related: Set-OktaPamSshConfig, Uninstall-OktaPamClient
+Related: Get-OktaPamClientVersion, Set-OktaPamSshConfig, Uninstall-OktaPamClient
 Full help: Get-Help Install-OktaPamClient -Full
 "@
 }
@@ -1552,6 +1552,62 @@ function Uninstall-OktaPamClient(){
     }
 }
 
+<#
+ .Synopsis
+  Lists the available OktaPAM client versions and the installed version, if any.
+
+ .Description
+  Returns one object per available release, newest first, with:
+    Index      the value to pass to Install-OktaPamClient -VersionsBehind (0 = latest)
+    Version    the release version
+    Installed  $true for the release matching the installed client
+    Scope      AllUsers or CurrentUser for the installed client, otherwise $null
+    Url        the MSI download URL
+    Length     the MSI size in bytes
+    Sha3512    the published SHA3-512 (base64url) the download is verified against
+  Only the releases listed in dull.json (the newest 5) are returned; use -ToolsVersion with
+  Install-OktaPamClient for an older one. If the installed version is not among them, it is still
+  included with Index set to $null. Does not require administrator rights.
+
+ .Parameter InstalledOnly
+  Optional, returns only the installed version (or nothing if the client is not installed) without
+  contacting the download server.
+
+ .Example
+   Get-OktaPamClientVersion | Format-Table Index, Version, Installed, Scope
+#>
+function Get-OktaPamClientVersion(){
+    [CmdletBinding(PositionalBinding=$false)]
+    param(
+        [Parameter(Mandatory=$false)][switch]$InstalledOnly
+    )
+    process{
+        $ErrorActionPreference = "Stop";
+        $product = Get-OktaPamInstalledProduct -Kind Client
+        $installed = if ($product -and $product.DisplayVersion) { ConvertTo-OktaPamVersion $product.DisplayVersion } else { $null }
+        $scope = if ($product) { $product.Scope } else { $null }
+
+        if ($InstalledOnly) {
+            if ($installed) {
+                [pscustomobject]@{ Index = $null; Version = $installed.ToString(); Installed = $true; Scope = $scope; Url = $null; Length = $null; Sha3512 = $null }
+            }
+            return
+        }
+
+        $releases = @(Get-OktaPamReleases -BaseUrl $script:ClientBaseUrl)
+        $found = $false
+        foreach ($r in $releases) {
+            $isInstalled = [bool]($installed -and $r.Version -eq $installed.ToString())
+            if ($isInstalled) { $found = $true }
+            $r | Add-Member -NotePropertyName Installed -NotePropertyValue $isInstalled -PassThru |
+                Add-Member -NotePropertyName Scope -NotePropertyValue $(if ($isInstalled) { $scope } else { $null }) -PassThru
+        }
+        if ($installed -and -not $found) {
+            [pscustomobject]@{ Index = $null; Version = $installed.ToString(); Installed = $true; Scope = $scope; Url = $null; Length = $null; Sha3512 = $null }
+        }
+    }
+}
+
 #endregion
 
-Export-ModuleMember -function Install-OktaPamServerTools, Uninstall-OktaPamServerTools, Clear-OktaPamEnrollment, Test-OktaPamEnrollment, Get-OktaPamServerToolsVersion, Register-OktaPamScheduledTask, Unregister-OktaPamScheduledTask, Install-OktaPamClient, Uninstall-OktaPamClient, Set-OktaPamSshConfig
+Export-ModuleMember -function Install-OktaPamServerTools, Uninstall-OktaPamServerTools, Clear-OktaPamEnrollment, Test-OktaPamEnrollment, Get-OktaPamServerToolsVersion, Register-OktaPamScheduledTask, Unregister-OktaPamScheduledTask, Install-OktaPamClient, Uninstall-OktaPamClient, Get-OktaPamClientVersion, Set-OktaPamSshConfig

@@ -28,6 +28,7 @@ Options:
 | `/upgrade` | Upgrade an already enrolled agent to the latest version (or `/version`) and keep its enrollment. Does nothing if the installed version is already at or above the target. |
 | `/reenroll` | Delete `device.token` and the enrollment flag so the server enrolls again. |
 | `/reinstall` | Uninstall the agent first, then install it again. |
+| `/list` | List the available agent versions and the installed one, then exit without installing anything. Only the 5 newest releases are listed, so use `/version` for an older one. |
 
 To go back to an older version (a downgrade), use `/reinstall /version:<x.y.z>`.  `/upgrade` and `/version` alone never install a version older than the one already installed.
 
@@ -65,6 +66,7 @@ Options:
 | `/upgrade` | Upgrade an installed client to the latest version (or `/version`). Does nothing if the installed version is already at or above the target. |
 | `/reenroll` | Fleet enroll again even if the script already did. Needs `/token`. |
 | `/reinstall` | Uninstall the client first, then install it again. Needed to switch between `/currentuser` and `/allusers`, or to go back to an older version. |
+| `/list` | List the available client versions and the installed one, then exit without installing anything. Only the 5 newest releases are listed, so use `/version` for an older one. |
 
 A machine must use one install scope or the other, never both, so the script stops if the client is already installed the other way.  An installed client is skipped unless you pass `/upgrade`, `/version` or `/reinstall`, so the script is safe to run repeatedly.  A completed fleet enrollment is recorded in `%ProgramData%\ScaleFT\fleet-enrollment.complete` and is not repeated unless you pass `/reenroll`.
 

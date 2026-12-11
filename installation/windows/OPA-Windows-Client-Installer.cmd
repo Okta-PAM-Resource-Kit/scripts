@@ -27,6 +27,8 @@ setlocal enabledelayedexpansion
 ::   /reenroll         - Fleet enroll again even if this script already did. Needs /token
 ::   /reinstall        - Uninstall the client first, then install it again. Needed to switch
 ::                       between /currentuser and /allusers, or to go back to an older version
+::   /list             - List the available client versions and the installed one, then exit
+::                       without installing anything
 ::
 :: A machine must use one install scope or the other, never both.
 ::
@@ -43,6 +45,7 @@ setlocal enabledelayedexpansion
 ::   OPA-Windows-Client-Installer.cmd /allusers /token:eyJzIjoi...
 ::   OPA-Windows-Client-Installer.cmd /allusers /upgrade
 ::   OPA-Windows-Client-Installer.cmd /allusers /reinstall
+::   OPA-Windows-Client-Installer.cmd /list
 :: ============================================================================
 
 :: The (x86) in this path would end a ( ) block early if it were expanded inside one
@@ -81,6 +84,7 @@ set SPECIFIC_VERSION=
 set DO_UPGRADE=0
 set FORCE_REENROLL=0
 set FORCE_REINSTALL=0
+set LIST_ONLY=0
 
 :: Raw command line: cmd treats = as an argument delimiter, so %~1 loses trailing ==
 set "RAW_ARGS=%*"
@@ -125,6 +129,11 @@ if /i "!arg!"=="/reinstall" (
     shift
     goto :parse_args
 )
+if /i "!arg!"=="/list" (
+    set LIST_ONLY=1
+    shift
+    goto :parse_args
+)
 
 :: /token switch (support both : and = separators)
 echo !arg! | findstr /i "^/token[:=]" >nul
@@ -158,6 +167,12 @@ shift
 goto :parse_args
 
 :args_done
+
+:: Listing needs no elevation and changes nothing
+if !LIST_ONLY! equ 1 (
+    call :DetectClient
+    goto :ListVersions
+)
 
 :: ============================================================================
 :: Check the options
@@ -422,12 +437,14 @@ echo                       /version implies /upgrade
 echo   /reenroll         - Fleet enroll again even if this script already did (needs /token)
 echo   /reinstall        - Uninstall first, then install again. Needed to switch between
 echo                       /currentuser and /allusers, or to go back to an older version
+echo   /list             - List the available versions and the installed one, then exit
 echo   /help, /?         - Display this help message
 echo.
 echo Note: You can use either /switch:value or /switch=value syntax for value parameters
 echo.
 echo Examples:
 echo   %~nx0
+echo   %~nx0 /list
 echo   %~nx0 /ssh
 echo   %~nx0 /allusers
 echo   %~nx0 /allusers /token:eyJzIjoi...
@@ -435,6 +452,18 @@ echo   %~nx0 /allusers /upgrade
 echo   %~nx0 /allusers /reinstall
 echo.
 echo ============================================================================
+exit /b 0
+
+:: ============================================================================
+:: Prints the available client versions (the releases listed in dull.json, newest first) and
+:: marks the installed one. Uses CLIENT_VERSION from :DetectClient.
+:: ============================================================================
+:ListVersions
+echo.
+echo Available client versions, newest first. Only the releases listed in dull.json are shown;
+echo use /version for an older one.
+powershell -NoProfile -Command "$v = $env:CLIENT_VERSION; try { $j = Invoke-RestMethod -Uri $env:JSON_URL -ErrorAction Stop } catch { Write-Host ('ERROR: Could not download ' + $env:JSON_URL + ': ' + $_.Exception.Message); exit 1 }; $inst = $null; if ($v -and [version]::TryParse($v, [ref]$inst)) { if ($inst.Build -ge 0 -and $inst.Revision -le 0) { $inst = [version]::new($inst.Major, $inst.Minor, $inst.Build) } } else { $inst = $null }; $found = $false; foreach ($r in @($j.releases)) { $mark = ''; if ($inst -and $r.version -eq $inst.ToString()) { $mark = '  (installed)'; $found = $true }; Write-Host ('  ' + $r.version + $mark) }; if ($inst -and -not $found) { Write-Host ('  Installed: ' + $inst + ' (not in the list above)') }; if (-not $inst) { Write-Host '  Not installed' }"
+echo.
 exit /b 0
 
 :: ============================================================================
