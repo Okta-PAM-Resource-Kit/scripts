@@ -270,8 +270,8 @@ Notes:
 
 * With `-CurrentUser` from an elevated session the client is installed for the elevated account,
   which may not be the signed-in user, and a warning is logged.
-* Only the current user's own per-user install is visible to the scope check; a per-user install made
-  by another user is not detected.
+* Only the current user's own per-user install is reported as per user; a per-user install made by another
+  user is reported as all users.
 * After an `-AllUsers` install the module runs `sft register-url-handler` for the account running it, and adds an
   Active Setup entry so Windows runs it once for every other user at their first logon (see below).
 * `Register-OktaPamScheduledTask` only schedules the server tools install, not the client.
@@ -288,6 +288,7 @@ Notes:
 * New `Get-OktaPamClientVersion` lists the available client versions (with their `-VersionsBehind` index) and marks the installed one and its scope; `-InstalledOnly` returns just the installed version
 * `/list` on `OPA-Windows-Client-Installer.cmd` and `OPA-Windows-Server-Installer.cmd` prints the available versions and the installed one without installing anything
 * New `Uninstall-OktaPamClient`
+* The client is registered by Windows Installer under the name `ScaleFT` (the server is `ScaleFT Server Tools`), which the install checks missed; a per-user install also appears under HKLM Uninstall, so its scope is now taken from its `HKCU\SOFTWARE\Microsoft\Installer\Products` registration. `Get-OktaPamClientVersion`, the scope checks and `Uninstall-OktaPamClient` now see per-user and all-users clients (also in `OPA-Windows-Client-Installer.cmd`)
 * The server install no longer treats the client (or gateway) MSI as the server agent when it checks for an existing installation or uninstalls
 
 ### 0.2.3

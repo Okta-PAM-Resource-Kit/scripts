@@ -474,8 +474,9 @@ echo.
 exit /b 0
 
 :: ============================================================================
-:: Looks for an installed ScaleFT Client Tools MSI in the Uninstall registry keys (all users
-:: first, then the current user). Sets CLIENT_INSTALLED (0/1), CLIENT_NAME, CLIENT_SCOPE
+:: Looks for an installed ScaleFT client MSI (named just "ScaleFT") in the Uninstall registry keys.
+:: A per-user install is listed there too; it is told apart by its Windows Installer registration
+:: under HKCU. Sets CLIENT_INSTALLED (0/1), CLIENT_NAME, CLIENT_SCOPE
 :: (AllUsers or CurrentUser), CLIENT_VERSION, CLIENT_PRODUCT (product code, or -) and
 :: CLIENT_LOCATION (install folder, or -).
 :: ============================================================================
@@ -486,7 +487,7 @@ set "CLIENT_SCOPE="
 set "CLIENT_VERSION="
 set "CLIENT_PRODUCT="
 set "CLIENT_LOCATION="
-for /f "usebackq tokens=1-5 delims=|" %%a in (`powershell -NoProfile -Command "$k = @(@('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','AllUsers'),@('HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','AllUsers'),@('HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','CurrentUser')); foreach ($i in $k) { $e = Get-ItemProperty $i[0] -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*ScaleFT*' -and $_.DisplayName -like '*Client*' } | Select-Object -First 1; if ($e) { $c = if ($e.PSChildName -match '^\{.*\}$') { $e.PSChildName } else { '-' }; $v = if ($e.DisplayVersion) { $e.DisplayVersion } else { '-' }; $l = if ($e.InstallLocation) { $e.InstallLocation } else { '-' }; ($i[1] + '|' + $v + '|' + $c + '|' + $l + '|' + $e.DisplayName); break } }"`) do (
+for /f "usebackq tokens=1-5 delims=|" %%a in (`powershell -NoProfile -Command "$k = @(@('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','AllUsers'),@('HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','AllUsers'),@('HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','CurrentUser')); foreach ($i in $k) { $e = Get-ItemProperty $i[0] -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*ScaleFT*' -and ($_.DisplayName -eq 'ScaleFT' -or $_.DisplayName -like '*Client*') } | Select-Object -First 1; if ($e) { $c = if ($e.PSChildName -match '^\{.*\}$') { $e.PSChildName } else { '-' }; $v = if ($e.DisplayVersion) { $e.DisplayVersion } else { '-' }; $l = if ($e.InstallLocation) { $e.InstallLocation } else { '-' }; $s = $i[1]; if ($c -ne '-') { $g = $c.Trim('{','}').Replace('-',''); $r = { param($t) -join $t[($t.Length - 1)..0] }; $q = (& $r $g.Substring(0,8)) + (& $r $g.Substring(8,4)) + (& $r $g.Substring(12,4)); foreach ($j in 16,18,20,22,24,26,28,30) { $q += (& $r $g.Substring($j,2)) }; if (Test-Path ('HKCU:\SOFTWARE\Microsoft\Installer\Products\' + $q)) { $s = 'CurrentUser' } }; ($s + '|' + $v + '|' + $c + '|' + $l + '|' + $e.DisplayName); break } }"`) do (
     set CLIENT_INSTALLED=1
     set "CLIENT_SCOPE=%%a"
     set "CLIENT_VERSION=%%b"

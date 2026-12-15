@@ -54,9 +54,24 @@ function Get-OktaPamAgentExe(){
     return $null
 }
 
+# Windows Installer stores product codes "packed": the first three GUID groups reversed and every
+# digit pair of the last two groups swapped. This is the key name under ...\Installer\Products.
+function ConvertTo-OktaPamPackedGuid(){
+    param([string]$Guid)
+    $g = $Guid.Trim('{', '}').Replace('-', '')
+    if ($g -notmatch '^[0-9A-Fa-f]{32}$') { return $null }
+    $rev = { param($t) -join $t[($t.Length - 1)..0] }
+    $packed = (& $rev $g.Substring(0, 8)) + (& $rev $g.Substring(8, 4)) + (& $rev $g.Substring(12, 4))
+    foreach ($i in 16, 18, 20, 22, 24, 26, 28, 30) { $packed += (& $rev $g.Substring($i, 2)) }
+    return $packed.ToUpper()
+}
+
 # The installed ScaleFT MSI of the given kind from the Uninstall registry keys (name, version, product
-# code, scope and install location), or $null. Server is the Server Tools agent; Client is
-# "ScaleFT Client Tools", which can also be installed per user (HKCU).
+# code, scope and install location), or $null. Server is the Server Tools agent; Client is the client
+# MSI, which Windows Installer names just "ScaleFT" (the server is "ScaleFT Server Tools").
+# A per-user client install is also listed under HKLM Uninstall, so the scope is taken from where the
+# product is registered with Windows Installer: HKCU\SOFTWARE\Microsoft\Installer\Products means this
+# user's own per-user install.
 function Get-OktaPamInstalledProduct(){
     param([Parameter(Mandatory=$false)][ValidateSet("Server","Client")][string]$Kind = "Server")
     $uninstall = "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*"
@@ -71,16 +86,22 @@ function Get-OktaPamInstalledProduct(){
         $entry = Get-ItemProperty -Path $location.Path -ErrorAction SilentlyContinue |
             Where-Object {
                 $_.DisplayName -like "*ScaleFT*" -and
-                (($Kind -eq "Client" -and $_.DisplayName -like "*Client*") -or
-                 ($Kind -eq "Server" -and $_.DisplayName -notlike "*Client*" -and $_.DisplayName -notlike "*Gateway*"))
+                (($Kind -eq "Client" -and ($_.DisplayName -eq "ScaleFT" -or $_.DisplayName -like "*Client*")) -or
+                 ($Kind -eq "Server" -and $_.DisplayName -ne "ScaleFT" -and $_.DisplayName -notlike "*Client*" -and $_.DisplayName -notlike "*Gateway*"))
             } |
             Select-Object -First 1
         if ($entry) {
+            $code = if ($entry.PSChildName -match '^\{[0-9A-Fa-f-]+\}$') { $entry.PSChildName } else { $null }
+            $scope = $location.Scope
+            if ($Kind -eq "Client" -and $code) {
+                $packed = ConvertTo-OktaPamPackedGuid $code
+                if ($packed -and (Test-Path "HKCU:\SOFTWARE\Microsoft\Installer\Products\$packed")) { $scope = "CurrentUser" }
+            }
             return [pscustomobject]@{
                 DisplayName     = $entry.DisplayName
                 DisplayVersion  = $entry.DisplayVersion
-                ProductCode     = if ($entry.PSChildName -match '^\{[0-9A-Fa-f-]+\}$') { $entry.PSChildName } else { $null }
-                Scope           = $location.Scope
+                ProductCode     = $code
+                Scope           = $scope
                 InstallLocation = $entry.InstallLocation
             }
         }
