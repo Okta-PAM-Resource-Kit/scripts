@@ -55,6 +55,8 @@ Options:
 | `/reinstall` | Uninstall the client first, then install it again. Needed to switch between `/currentuser` and `/allusers`, or to go back to an older version. |
 | `/list` | List the available client versions and the installed one, then exit without installing anything. Only the 5 newest releases are listed, so use `/version` for an older one. |
 
+A per-user install needs no administrator rights, but Windows Installer can still refuse it for a standard user (error 1625).  Windows Server editions only let standard users install managed (assigned or published) MSI packages by default, even when the server is not in a domain, and the policy "Turn off Windows Installer" can set the same restriction elsewhere.  The script checks for this before it downloads the MSI or uninstalls anything, and stops with a message to run it from an elevated command prompt instead.  Administrators are exempt.
+
 A machine must use one install scope or the other, never both, so the script stops if the client is already installed the other way.  An installed client is skipped unless you pass `/upgrade`, `/version` or `/reinstall`, so the script is safe to run repeatedly.  A completed fleet enrollment is recorded in `%ProgramData%\ScaleFT\fleet-enrollment.complete` and is not repeated unless you pass `/reenroll`.
 
 The token is a Client Enrollment Policy of type Token, see the [Okta documentation](https://help.okta.com/oie/en-us/content/topics/privileged-access/clients/pam-silent-client-enroll.htm).  It is written to a temporary file that only SYSTEM and Administrators can read, and the file is deleted straight afterwards.

@@ -18,6 +18,35 @@ function Assert-OktaPamAdministrator(){
     }
 }
 
+# Why Windows Installer would refuse an MSI install from a non-elevated session, or $null if it would not.
+# "Turn off Windows Installer" (DisableMSI) 1 allows only managed (assigned or published) MSIs for
+# standard users and 2 blocks all of them. When the value is not set the default depends on the OS:
+# Windows Server editions behave as 1, so a non-domain server blocks standard-user MSI installs
+# without any policy being configured. Administrators are exempt, so an elevated session is never blocked.
+function Get-OktaPamMsiBlockReason(){
+    $isAdmin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if ($isAdmin) { return $null }
+    $value = (Get-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer" -Name DisableMSI -ErrorAction SilentlyContinue).DisableMSI
+    if ($value -eq 1 -or $value -eq 2) {
+        return "the policy 'Turn off Windows Installer' (DisableMSI = $value) blocks MSI installs for standard users"
+    }
+    if ($null -eq $value) {
+        $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction SilentlyContinue
+        if ($os -and $os.ProductType -ne 1) {
+            return "$($os.Caption) lets standard users install only managed (assigned or published) MSI packages by default"
+        }
+    }
+    return $null
+}
+
+# Stops before a download or an uninstall that Windows Installer would refuse with error 1625.
+function Assert-OktaPamMsiAllowed(){
+    $reason = Get-OktaPamMsiBlockReason
+    if ($reason) {
+        throw "Windows Installer would block this install: $reason. Run this command from an elevated (administrator) session, or have the policy changed."
+    }
+}
+
 function Get-OktaPamPaths(){
     # Select Local System User, where the ScaleFT Server Agent Runs
     $systemprofile = (Get-CIMInstance win32_userprofile  | where-object sid -eq "S-1-5-18" | select -ExpandProperty localpath)
@@ -1118,6 +1147,7 @@ function Invoke-OktaPamRdpScreenSize(){
 
 function Remove-OktaPamClientProduct(){
     param([Parameter(Mandatory=$true)]$Product)
+    Assert-OktaPamMsiAllowed
     if (-not $Product.ProductCode) {
         throw "Cannot uninstall $($Product.DisplayName): no product code was found in the Uninstall registry key."
     }
@@ -1447,6 +1477,7 @@ function Install-OktaPamClient(){
         }
 
         if ($Reinstall -and $existing) {
+            Assert-OktaPamMsiAllowed
             Write-OktaPamLog "Force reinstallation requested - removing the existing client..." "WARNING"
             Remove-OktaPamClientProduct -Product $existing
             $existing = $null
@@ -1506,6 +1537,7 @@ function Install-OktaPamClient(){
         }
 
         if ($needInstall) {
+            Assert-OktaPamMsiAllowed
             $download = Get-OktaPamVerifiedInstaller -Url $installerURL -ExpectedRelease $expectedRelease -TargetVersion $targetVersion
             $msiPath = $download.Path
             $msiLog = $download.Log

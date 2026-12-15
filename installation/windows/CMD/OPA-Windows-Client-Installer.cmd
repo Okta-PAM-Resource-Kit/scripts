@@ -236,6 +236,8 @@ if !CLIENT_INSTALLED! equ 1 (
 :: Force reinstallation / re-enrollment
 :: ============================================================================
 if !FORCE_REINSTALL! equ 1 if !CLIENT_INSTALLED! equ 1 (
+    call :CheckMsiAllowed
+    if !errorlevel! neq 0 exit /b 1
     call :Log "WARNING: Force reinstallation requested - removing the existing client..."
     call :UninstallClient
     if !errorlevel! neq 0 exit /b 1
@@ -252,6 +254,9 @@ if !CLIENT_INSTALLED! equ 1 if !DO_UPGRADE! equ 0 (
     call :Log "INFO: The client is already installed. Skipping installation. Use /upgrade to upgrade or /reinstall to reinstall."
     goto :post_install
 )
+
+call :CheckMsiAllowed
+if !errorlevel! neq 0 exit /b 1
 
 :: ============================================================================
 :: Determine MSI download URL
@@ -471,6 +476,22 @@ echo Available client versions, newest first. Only the releases listed in dull.j
 echo use /version for an older one.
 powershell -NoProfile -Command "$v = $env:CLIENT_VERSION; try { $j = Invoke-RestMethod -Uri $env:JSON_URL -ErrorAction Stop } catch { Write-Host ('ERROR: Could not download ' + $env:JSON_URL + ': ' + $_.Exception.Message); exit 1 }; $inst = $null; if ($v -and [version]::TryParse($v, [ref]$inst)) { if ($inst.Build -ge 0 -and $inst.Revision -le 0) { $inst = [version]::new($inst.Major, $inst.Minor, $inst.Build) } } else { $inst = $null }; $found = $false; foreach ($r in @($j.releases)) { $mark = ''; if ($inst -and $r.version -eq $inst.ToString()) { $mark = '  (installed)'; $found = $true }; Write-Host ('  ' + $r.version + $mark) }; if ($inst -and -not $found) { Write-Host ('  Installed: ' + $inst + ' (not in the list above)') }; if (-not $inst) { Write-Host '  Not installed' }"
 echo.
+exit /b 0
+
+:: ============================================================================
+:: Stops before a download or uninstall that Windows Installer would refuse with error 1625. A
+:: standard user is blocked when Turn off Windows Installer (DisableMSI) is 1 or 2, or when it is not
+:: set on a Windows Server edition, where the default allows only managed MSI packages. Elevated
+:: sessions are exempt. Returns 1 after logging the reason.
+:: ============================================================================
+:CheckMsiAllowed
+set "MSI_BLOCK="
+for /f "usebackq delims=" %%r in (`powershell -NoProfile -Command "$a = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator); if ($a) { exit }; $v = (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer' -Name DisableMSI -ErrorAction SilentlyContinue).DisableMSI; if ($v -eq 1 -or $v -eq 2) { 'the policy Turn off Windows Installer (DisableMSI = ' + $v + ') blocks MSI installs for standard users'; exit }; if ($null -eq $v) { $o = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction SilentlyContinue; if ($o -and $o.ProductType -ne 1) { $o.Caption + ' lets standard users install only managed (assigned or published) MSI packages by default' } }"`) do set "MSI_BLOCK=%%r"
+if defined MSI_BLOCK (
+    call :Log "ERROR: Windows Installer would block this install: !MSI_BLOCK!"
+    call :Log "ERROR: Run this script from an elevated command prompt, or have the policy changed"
+    exit /b 1
+)
 exit /b 0
 
 :: ============================================================================

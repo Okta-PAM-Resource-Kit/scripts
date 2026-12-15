@@ -219,7 +219,7 @@ Without `-AllUsers` the client is installed for the current user, so `-CurrentUs
 stops if the client is already installed the other way. Add `-Reinstall` to replace it.
 
 ```Powershell
-# For the signed-in user (run in a normal, non-elevated session)
+# For the signed-in user (a normal session works unless Windows Installer blocks standard users, see the notes)
 Install-OktaPamClient
 
 # For every user of the machine
@@ -270,6 +270,12 @@ Notes:
 
 * With `-CurrentUser` from an elevated session the client is installed for the elevated account,
   which may not be the signed-in user, and a warning is logged.
+* A per-user install does not need administrator rights, but Windows Installer can still refuse it for a
+  standard user (error 1625). Windows Server editions only let standard users install managed (assigned or
+  published) MSI packages by default, even on a server that is not in a domain, and the policy
+  "Turn off Windows Installer" (`DisableMSI`) can set the same restriction elsewhere. In that case the install,
+  upgrade and `-Reinstall` stop before downloading with a message saying so, and must be run from an elevated
+  session. Administrators are exempt.
 * Only the current user's own per-user install is reported as per user; a per-user install made by another
   user is reported as all users.
 * After an `-AllUsers` install the module runs `sft register-url-handler` for the account running it, and adds an
@@ -289,6 +295,7 @@ Notes:
 * `/list` on `OPA-Windows-Client-Installer.cmd` and `OPA-Windows-Server-Installer.cmd` prints the available versions and the installed one without installing anything
 * New `Uninstall-OktaPamClient`
 * The client is registered by Windows Installer under the name `ScaleFT` (the server is `ScaleFT Server Tools`), which the install checks missed; a per-user install also appears under HKLM Uninstall, so its scope is now taken from its `HKCU\SOFTWARE\Microsoft\Installer\Products` registration. `Get-OktaPamClientVersion`, the scope checks and `Uninstall-OktaPamClient` now see per-user and all-users clients (also in `OPA-Windows-Client-Installer.cmd`)
+* The client install, upgrade, `-Reinstall` and `Uninstall-OktaPamClient` check before downloading or uninstalling whether Windows Installer would block a standard user (Windows Server default or `DisableMSI`), and say to use an elevated session instead of failing later with error 1625
 * The server install no longer treats the client (or gateway) MSI as the server agent when it checks for an existing installation or uninstalls
 
 ### 0.2.3

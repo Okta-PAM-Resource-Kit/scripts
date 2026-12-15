@@ -21,4 +21,4 @@ Both options can:
 
 Only the PowerShell module can also schedule automatic upgrades (`Register-OktaPamScheduledTask`), install a release a set number of versions behind the latest (`-VersionsBehind`), and uninstall the server agent or client without reinstalling.
 
-Installing the server agent, or the client for all users, needs an elevated (administrator) session in either option.
+Installing the server agent, or the client for all users, needs an elevated (administrator) session in either option.  The client for the current user needs none, unless Windows Installer blocks standard users, which is the default on Windows Server editions; the scripts check for this and say so.  Upgrading or reinstalling the client then needs an elevated session too.
