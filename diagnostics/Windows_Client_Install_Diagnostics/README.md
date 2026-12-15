@@ -2,52 +2,44 @@
 
 **_These scripts are not supported by Okta, are experimental, and are not intended for production use.  No warranty is expressed or implied.  Please review and understand all scripts before using.  Use at your own risk._**
 
-`Test-OpaClientInstall.ps1` helps work out why the Okta Privileged Access client (ScaleFT Client Tools, `sft`) won't install or run on a Windows machine, most often because of Group Policy or application control.  The client installs per user by default (`%LOCALAPPDATA%\Apps\ScaleFT\bin`), which needs no admin rights, so when it fails the cause is usually a policy rather than permissions.
+`Test-OpaClientInstall.ps1` works out which policies would stop a standard (non-admin) user installing or running the Okta Privileged Access client (ScaleFT Client Tools, `sft`) on a Windows machine.  The client installs per user by default (`%LOCALAPPDATA%\Apps\ScaleFT\bin`), which needs no admin rights, so when it fails the cause is usually a policy rather than permissions.
 
-The script only reads settings.  Nothing is changed unless you pass `-TryInstall`, which asks for confirmation first.
+The script is a static policy check.  It never installs anything and never reads install logs.  It reads the Group Policy resultant set and the registry, evaluates the policies the way Windows does, and reports which ones would block the install or stop `sft.exe` from running.  Besides reading settings it writes and deletes nothing outside its report folder, runs `gpresult`, and runs `sft --version` if the client is already installed.
 
 ## What it checks
 
 | Section | What it looks at | Typical finding |
 | --- | --- | --- |
-| Context | User, elevation, domain membership, PowerShell language mode, whether `%LOCALAPPDATA%` is local and writable | Constrained language mode, redirected profile |
-| Windows Installer policy | `DisableMSI`, `DisableUserInstalls`, `AlwaysInstallElevated`, the `msiserver` service | "Prohibit User Installs" is enabled |
-| Software Restriction Policies | Default level and path rules, including any that cover `%LOCALAPPDATA%` | A Disallowed rule on the user profile |
-| AppLocker | Effective policy, enforcement mode per rule collection, allow/deny decision for the MSI and `sft.exe`, block events | Windows Installer rules deny an unsigned or unlisted MSI |
-| WDAC / App Control, Smart App Control | Enforcement state and Code Integrity block events | `sft.exe` blocked because its publisher isn't allowed |
-| Installed state | Registered product, location, signature, and whether `sft --version` runs | Installed fine but blocked from running |
-| MSI file (`-MsiPath`) | Signature, mark of the web, MSI properties | Unsigned or unblocked-download MSI |
-| MsiInstaller events | Recent success and failure entries in the Application log | Event 11708 install failed |
-| MSI log (`-MsiLog`) | Known policy-block codes such as 1625 and 1260 | "Error 1625: forbidden by system policy" |
-| Applied GPOs | Saves a `gpresult` HTML report | Which GPO sets the offending policy |
+| Context | User, elevation, domain membership, PowerShell language mode, whether `%LOCALAPPDATA%` is local | Constrained language mode, redirected profile |
+| Windows Installer policy | `DisableMSI`, `DisableUserInstalls`, `AlwaysInstallElevated` (machine and user), the `msiserver` service, Intune/MDM `ApplicationManagement` values | "Prohibit User Installs" is enabled; a Windows Server edition with no policy set, where standard users can install only managed MSIs by default |
+| Group Policy resultant set | `gpresult` XML: applied and filtered GPOs per scope, Windows Installer settings, "Run only / Don't run specified Windows applications", and whether AppLocker, SRP or App Control settings are being delivered | The GPO that sets "Turn off Windows Installer" |
+| Software Restriction Policies | Machine and user path rules, default level, evaluated against the per-user `sft.exe` path with the most specific rule winning | A Disallowed rule on the user profile with no more specific exception |
+| AppLocker | Effective policy, enforcement per rule collection, whether an allow rule could cover a per-user `sft.exe` or the signed MSI, allow/deny test of existing files, block and audit events | Exe rules only allow Program Files and Windows |
+| Run restrictions, WDAC, Smart App Control | Run-only / don't-run lists, WDAC enforcement state, Code Integrity block and audit events | `sft.exe` blocked because its publisher isn't allowed |
+| Installed state | Registered client, location, signature, and whether `sft --version` runs | Installed fine but blocked from running |
+| MSI file (`-MsiPath`) | Signature, mark of the web, the scope the MSI forces | Unsigned or blocked-download MSI |
 
-Each finding is `OK`, `INFO`, `WARN` or `FAIL`, with a hint that names the GPO path to check.
+Each finding is `OK`, `INFO`, `WARN` or `FAIL`, with a hint that names the GPO path to check.  An AppLocker or Code Integrity audit event is a `WARN` (it would be blocked if enforced), a block event is a `FAIL`.
 
 ## Usage
 
-Run it from a normal (non-administrator) PowerShell session as the affected user, so it reproduces what that user sees.  Windows PowerShell 5.1 and PowerShell 7 both work.
+Run it from a normal (non-administrator) PowerShell session as the affected user, so it reproduces what that user sees.  Windows PowerShell 5.1 and PowerShell 7 both work.  Administrators are exempt from several of these policies, so an elevated run can look clean when a standard user's run does not.
 
 ```powershell
-# Policy and state check only
+# Policy check for the current user
 .\Test-OpaClientInstall.ps1
 
 # Also evaluate the downloaded installer
 .\Test-OpaClientInstall.ps1 -MsiPath $env:USERPROFILE\Downloads\ScaleFT-1.118.1.msi
 
-# Analyze a log you already captured
-.\Test-OpaClientInstall.ps1 -MsiLog C:\Temp\install.log
-
-# Reproduce the install: runs "msiexec /qn /i <msi>" per user, logs it, and analyzes the log
-.\Test-OpaClientInstall.ps1 -MsiPath $env:USERPROFILE\Downloads\ScaleFT-1.118.1.msi -TryInstall
+# Analyze a gpresult export from another machine
+gpresult /x gp.xml /f
+.\Test-OpaClientInstall.ps1 -GpResultXml .\gp.xml
 ```
 
 If execution policy blocks the script, run it with `powershell -ExecutionPolicy Bypass -File .\Test-OpaClientInstall.ps1`.  If that is itself blocked by policy, that is a useful finding.
 
-To capture an install log without the script:
-
-```cmd
-msiexec /i ScaleFT-1.118.1.msi /L*V install.log
-```
+Without elevation `gpresult` may return only the user half of the GPO data.  The script says so when that happens.  The registry checks still show the effective machine policy, because standard users can read the policy keys.
 
 ## Output
 
@@ -55,20 +47,26 @@ Everything is written to `%TEMP%\OPA-Client-Install-Diag-<timestamp>` (override 
 
 * `transcript.txt` - the full console output
 * `findings.csv` and `findings.json` - one row per finding, for sharing with the team that manages the GPOs
+* `gpresult.xml` and `gpresult.html` - the resultant set of policy
 * `applocker-effective-policy.xml` - the effective AppLocker policy, when there is one
-* `gpresult.html` - the resultant set of policy (run elevated to include the Computer section)
-* `msiexec-install.log` - only when `-TryInstall` is used
 
 Review the files before sending them outside your organization.  They contain user and host names and policy details.
 
+## Limits
+
+* The `gpresult` XML is parsed by element name, not against a fixed schema, so a setting that Windows reports in an unusual shape may be missed.  The registry and AppLocker checks do not depend on it, and `gpresult.html` always has the full detail.
+* SRP hash and certificate rules, and AppLocker rules beyond publisher and path conditions, are not evaluated.  `Test-AppLockerPolicy` gives the definite answer for a file that exists, which is why `-MsiPath` helps.
+* EDR and antivirus products are outside what the script can see.
+
 ## Reading the results
 
-| Symptom | Likely cause | Where to look |
+| Finding | Likely cause | Where to look |
 | --- | --- | --- |
-| MSI error 1625 | Windows Installer policy or AppLocker Windows Installer rules | Windows Installer > Turn off Windows Installer / Prohibit User Installs; AppLocker > Windows Installer Rules |
-| MSI error 1260 | Software Restriction Policy | Software Restriction Policies > Additional Rules |
-| Install succeeds, `sft` won't run | AppLocker Executable Rules, SRP, or WDAC | Section 4 and 5 findings, and the block events |
-| Install lands in the wrong profile | Deployment tool installing as SYSTEM, or `AlwaysInstallElevated` | Section 2 and 6 findings |
-| Everything passes here but fails for users | Different GPO scope, a different OU, or an EDR product | Compare `gpresult.html` between machines |
+| Turn off Windows Installer / Prohibit User Installs | Windows Installer policy | Administrative Templates > Windows Components > Windows Installer |
+| `DisableMSI` not configured on Windows Server (msiexec error 1625, "Non-assigned apps are disabled for non-admin users") | The Windows Server default, not a policy someone set; administrators are exempt | Install from an elevated session, or set Turn off Windows Installer to Never |
+| MSI denied by AppLocker, or no allow rule names the publisher | AppLocker Windows Installer rules | Application Control Policies > AppLocker > Windows Installer Rules |
+| `sft.exe` Disallowed by SRP | Software Restriction Policy | Software Restriction Policies > Additional Rules |
+| Install works, `sft` won't run | AppLocker Executable Rules, SRP, run restrictions or WDAC | Sections for AppLocker, SRP and run restrictions |
+| Everything passes here but fails for users | Different GPO scope or OU, or an EDR product | Compare `gpresult.xml` between machines |
 
-Typical fixes are a publisher rule for the ScaleFT/Okta signing certificate in AppLocker or WDAC, or an install per machine (`ALLUSERS=1`) from an elevated session as done by the installers in [`installation/windows`](../../installation/windows/README.md).  Treat these as starting points and confirm them with whoever owns the policy.
+Typical fixes are a publisher rule for the ScaleFT/Okta signing certificate in AppLocker or WDAC, or installing for all users from an elevated session as done by the installers in [`installation/windows`](../../installation/windows/README.md).  Treat these as starting points and confirm them with whoever owns the policy.
