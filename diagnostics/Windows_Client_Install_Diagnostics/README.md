@@ -25,19 +25,41 @@ Each finding is `OK`, `INFO`, `WARN` or `FAIL`, with a hint that names the GPO p
 
 Run it from a normal (non-administrator) PowerShell session as the affected user, so it reproduces what that user sees.  Windows PowerShell 5.1 and PowerShell 7 both work.  Administrators are exempt from several of these policies, so an elevated run can look clean when a standard user's run does not.
 
+Download the script:
+
 ```powershell
-# Policy check for the current user
+curl.exe -O https://raw.githubusercontent.com/Okta-PAM-Resource-Kit/scripts/refs/heads/main/diagnostics/Windows_Client_Install_Diagnostics/Test-OpaClientInstall.ps1
+```
+
+Check the policies for the current user:
+
+```powershell
 .\Test-OpaClientInstall.ps1
+```
 
-# Also evaluate the downloaded installer
+Also evaluate the downloaded installer:
+
+```powershell
 .\Test-OpaClientInstall.ps1 -MsiPath $env:USERPROFILE\Downloads\ScaleFT-1.118.1.msi
+```
 
-# Analyze a gpresult export from another machine
+Export the Group Policy resultant set on the affected machine:
+
+```powershell
 gpresult /x gp.xml /f
+```
+
+Analyze that export on any machine:
+
+```powershell
 .\Test-OpaClientInstall.ps1 -GpResultXml .\gp.xml
 ```
 
-If execution policy blocks the script, run it with `powershell -ExecutionPolicy Bypass -File .\Test-OpaClientInstall.ps1`.  If that is itself blocked by policy, that is a useful finding.
+If execution policy blocks the script, run it like this.  If that is itself blocked by policy, that is a useful finding.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Test-OpaClientInstall.ps1
+```
 
 Without elevation `gpresult` may return only the user half of the GPO data.  The script says so when that happens.  The registry checks still show the effective machine policy, because standard users can read the policy keys.
 
