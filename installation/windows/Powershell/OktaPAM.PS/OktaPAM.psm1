@@ -237,6 +237,30 @@ function Get-URL-With-Authenticode(){
     }
 }
 
+# The folder for temporary files. [IO.Path]::GetTempPath() follows %TMP%/%TEMP%, which can point at a
+# folder that doesn't exist (a deleted user profile, or a deployment tool that sets TEMP to a path only
+# another account has), and then GetTempFileName fails with "The directory name is invalid". Use that
+# folder when it exists, create it when only the last level is missing, and otherwise fall back to
+# the Windows folder's Temp, then ProgramData.
+function Get-OktaPamTempDirectory(){
+    $candidates = @([System.IO.Path]::GetTempPath(), (Join-Path $env:SystemRoot 'Temp'), (Join-Path $env:ProgramData 'ScaleFT\Temp'))
+    foreach ($dir in $candidates) {
+        if (-not $dir) { continue }
+        try {
+            if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
+                New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null
+            }
+            $probe = Join-Path $dir ("oktapam-" + [guid]::NewGuid().ToString('N') + ".tmp")
+            [System.IO.File]::WriteAllText($probe, '')
+            Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
+            return $dir
+        } catch {
+            continue
+        }
+    }
+    throw "No writable temporary folder found. TEMP is '$env:TEMP'; also tried $($candidates -join ', ')"
+}
+
 # Downloads an MSI to a temp file and checks it: Authenticode signature, a minimum size, and the
 # length and SHA3-512 published in dull.json when ExpectedRelease (from Get-OktaPamReleases) is
 # given. The file is deleted and an error thrown if a check fails. Returns the MSI and log paths.
@@ -246,7 +270,7 @@ function Get-OktaPamVerifiedInstaller(){
         [Parameter(Mandatory=$false)]$ExpectedRelease,
         [Parameter(Mandatory=$true)][string]$TargetVersion
     )
-    $msiPath = [System.IO.Path]::ChangeExtension([System.IO.Path]::GetTempFileName(), '.msi')
+    $msiPath = Join-Path (Get-OktaPamTempDirectory) ("oktapam-" + [guid]::NewGuid().ToString('N') + '.msi')
     $msiLog = [System.IO.Path]::ChangeExtension($msiPath, '.log')
 
     # Out-Host keeps the download messages out of this function's return value
@@ -376,7 +400,7 @@ function Remove-OktaPamAgent(){
     $product = Get-OktaPamInstalledProduct
     if ($product -and $product.ProductCode) {
         Write-OktaPamLog "Uninstalling $($product.DisplayName) $($product.DisplayVersion) ($($product.ProductCode))..."
-        $log = Join-Path ([System.IO.Path]::GetTempPath()) "sftd_uninstall.log"
+        $log = Join-Path (Get-OktaPamTempDirectory) "sftd_uninstall.log"
         $status = Start-Process -FilePath msiexec -ArgumentList /x,$product.ProductCode,/qn,/L*V!,$log -Wait -PassThru
         # 3010 means success but a restart is pending
         if ($status.ExitCode -ne 0 -and $status.ExitCode -ne 3010) {
@@ -1152,7 +1176,7 @@ function Remove-OktaPamClientProduct(){
         throw "Cannot uninstall $($Product.DisplayName): no product code was found in the Uninstall registry key."
     }
     Write-OktaPamLog "Uninstalling $($Product.DisplayName) $($Product.DisplayVersion) ($($Product.ProductCode))..."
-    $log = Join-Path ([System.IO.Path]::GetTempPath()) "sft_client_uninstall.log"
+    $log = Join-Path (Get-OktaPamTempDirectory) "sft_client_uninstall.log"
     $status = Start-Process -FilePath msiexec -ArgumentList /x,$Product.ProductCode,/qn,/L*V!,$log -Wait -PassThru
     # 3010 means success but a restart is pending
     if ($status.ExitCode -ne 0 -and $status.ExitCode -ne 3010) {
